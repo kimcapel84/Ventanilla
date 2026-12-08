@@ -4,6 +4,7 @@ import { RenderPass } from './jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './jsm/postprocessing/OutputPass.js';
 import { AIRPORTS, ES, QUIZ } from './data.js';
+import { GUIDE, tzOf } from './guide.js';
 {
 const $ = id => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI, RE = 6371; // km
@@ -55,7 +56,7 @@ function buildFlight(o, d) {
       { id: 'roll', dur: 36, v0: 0, v1: 80, h: () => 0 },
       { id: 'climb', dur: tc, v0: 80, v1: Vc, h: f => Hc * (1 - Math.pow(1 - f, 2.2)) },
       { id: 'cruise', dur: 0, v0: Vc, v1: Vc, h: () => Hc },
-      { id: 'descent', dur: td, v0: Vc, v1: 72, h: f => Hc * (1 - smooth(Math.pow(f, 0.85))) },
+      { id: 'descent', dur: td, v0: Vc, v1: 72, h: f => Hc * (1 - Math.pow(f, 1.4)) },
       { id: 'land', dur: 32, v0: 72, v1: 9, h: () => 0 },
       { id: 'taxiin', dur: 300, v0: 0, v1: 0, h: () => 0, taxi: true }];
     const used = segs.reduce((s, g) => s + (g.v0 + g.v1) / 2 * g.dur, 0);
@@ -65,7 +66,10 @@ function buildFlight(o, d) {
   let t = 0, s = 0; for (const g of segs) { g.t0 = t; g.s0 = s; t += g.dur; s += (g.v0 + g.v1) / 2 * g.dur * (g.scale || 1); g.s1 = s; }
   const route = []; for (let i = 0; i <= 128; i++) route.push(slerp(va, vb, i / 128));
   const over = []; if (WORLD.length) for (let i = 0; i <= 160; i++) { const [la, lo] = toLL(slerp(va, vb, i / 160)); const c = countryAt(la, lo); if (c && over[over.length - 1] !== c) over.push(c); }
-  return { o, d, A, B, va, vb, D, Dkm, segs, T: t, brg, Hc: segs[3].h(), Vc: segs[3].v0, route, over: [...new Set(over)].map(esName), wind };
+  const guide = []; for (const g of GUIDE) { if (!g[5]) continue; const gv = toVec(g[1], g[2]); let bd = 1e9, bi = 0; for (let i = 0; i <= 200; i++) { const dd = gcDist(slerp(va, vb, i / 200), gv); if (dd < bd) { bd = dd; bi = i; } }
+    const lim = g[3] + ({ c: 55, w: 80, m: 120, a: 60, i: 110, d: 80 })[g[4]]; const sAt = bi / 200 * D; if (bd < lim && sAt > 15000 && (g[4] !== 'c' || sAt < D - 8000 || bd < 30)) guide.push({ g, s: sAt, d: bd }); }
+  guide.sort((a, b) => a.s - b.s);
+  return { o, d, A, B, va, vb, D, Dkm, segs, T: t, brg, Hc: segs[3].h(), Vc: segs[3].v0, route, over: [...new Set(over)].map(esName), wind, guide };
 }
 function stateAt(t) {
   const S = F.segs; if (t < 0) return { s: 0, v: 0, h: 0, seg: 'gate', f: 0, vs: 0 };
@@ -73,7 +77,8 @@ function stateAt(t) {
   const tau = clamp(t - g.t0, 0, g.dur), f = g.dur ? tau / g.dur : 1;
   const v = g.taxi ? (t > F.T ? 0 : 8 + 2 * Math.sin(t * 0.05)) : lerp(g.v0, g.v1, f);
   const s = Math.min(F.D, g.s0 + (g.v0 * tau + (g.v1 - g.v0) * tau * tau / (2 * (g.dur || 1))) * (g.scale || 1));
-  const h = g.h(f); const h2 = g.h(Math.min(1, f + 1 / Math.max(1, g.dur)));
+  let h = g.h(f); let h2 = g.h(Math.min(1, f + 1 / Math.max(1, g.dur)));
+  if (g.id === 'descent') { const dT = Math.max(0, S[5].s0 - s); h = Math.min(h, dT * 0.0524); h2 = Math.min(h2, Math.max(0, dT - g.v1) * 0.0524); }
   return { s, v, h, seg: t >= F.T ? 'arrived' : g.id, f, vs: h2 - h };
 }
 function tForS(s) { // invertir: tiempo en el aire para una distancia
@@ -491,7 +496,7 @@ const camPos = new THREE.Vector3(-60, 12, 0), camLook = new THREE.Vector3();
 const CINE = [[[38, -2, 14], [30, 1, 26], [0, 0, 0]], [[-14, 28, 22], [8, 24, 26], [0, 0, 0]], [[6, -7, 24], [-2, -6, 30], [-2, 0, 6]], [[-80, 6, -50], [-60, 10, -60], [0, 0, 0]], [[22, 3, -6], [24, 4, 6], [-12, 2, 0]], [[-30, 2, 8], [-38, 6, -8], [0, 2, 0]]];
 let cineT = 0;
 function setCam(m) { camMode = m; document.querySelectorAll('#rail [data-cam]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cam === m)); $('win').classList.toggle('hide', m !== 'window'); if (m === 'cine') cineT = 0; if (m === 'globe') gOrbit.follow = true; store.set('cam', m); }
-document.querySelectorAll('#rail [data-cam]').forEach(b => b.onclick = () => { if (game && b.dataset.cam !== 'chase') endGame(); setCam(b.dataset.cam); });
+document.querySelectorAll('#rail [data-cam]').forEach(b => b.onclick = () => { if (game && b.dataset.cam !== 'chase') endGame(); if (lcStage) landSkip = true; setCam(b.dataset.cam); });
 const ptrs = new Map(); let pinch0 = 0, lastTap = 0;
 canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } if (camMode === 'cine' || camMode === 'chase' || camMode === 'side') { if (!game && ptrs.size === 1 && camMode !== 'chase') { orbit.yaw = Math.atan2(camPos.z, -camPos.x); setCam('orbit'); } } });
 canvas.addEventListener('pointermove', e => { const p = ptrs.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
@@ -525,16 +530,171 @@ const gpsLive = () => gps.status === 'ok' && gps.fix && Date.now() - gps.fix.t <
 function alongTrack(lat, lon) { const P = toVec(lat, lon), n = F.va.clone().cross(F.vb).normalize(); const Pp = P.clone().sub(n.clone().multiplyScalar(P.dot(n))).normalize(); const ang = Math.atan2(F.va.clone().cross(Pp).dot(n), F.va.dot(Pp)); return clamp(ang * RE * 1000, 0, F.D); }
 
 /* ---------- audio ---------- */
-let AC = null, eng = null, sound = store.get('snd', false);
+let AC = null, eng = null, sound = store.get('snd2', true), music = store.get('mus', true), voice = store.get('voz', true), autoLand = store.get('lcam', true);
+let master = null, musBus = null, sfxBus = null, rev = null, noiseBuf = null, duck = 0;
+function mkNoise(sec, brown) { const len = AC.sampleRate * sec | 0, b = AC.createBuffer(1, len, AC.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; if (brown) { l = (l + 0.02 * w) / 1.02; d[i] = l * 3.5; } else d[i] = w; } return b; }
 function audioOn() {
-  if (AC) return; try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-  const len = AC.sampleRate * 2, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0); let l = 0; for (let i = 0; i < len; i++) { l = (l + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = l * 3.5; }
-  const src = AC.createBufferSource(); src.buffer = buf; src.loop = true; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; const g = AC.createGain(); g.gain.value = 0;
-  const osc = AC.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 180; const og = AC.createGain(); og.gain.value = 0; const ol = AC.createBiquadFilter(); ol.type = 'bandpass'; ol.frequency.value = 900; ol.Q.value = 3;
-  src.connect(lp).connect(g).connect(AC.destination); osc.connect(ol).connect(og).connect(AC.destination); src.start(); osc.start(); eng = { g, og, osc, lp };
+  if (AC) { if (AC.state !== 'running') AC.resume?.(); return; } try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+  master = AC.createGain(); master.gain.value = 0.9; const comp = AC.createDynamicsCompressor(); master.connect(comp).connect(AC.destination);
+  sfxBus = AC.createGain(); sfxBus.connect(master); musBus = AC.createGain(); musBus.gain.value = 0; musBus.connect(master);
+  rev = AC.createDelay(1); rev.delayTime.value = .33; const fb = AC.createGain(); fb.gain.value = .38; const rlp = AC.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = 2400; rev.connect(rlp).connect(fb).connect(rev); rlp.connect(musBus);
+  noiseBuf = mkNoise(2, false); const brown = mkNoise(3, true);
+  const src = b => { const x = AC.createBufferSource(); x.buffer = b; x.loop = true; x.start(); return x; };
+  const engG = AC.createGain(); engG.gain.value = 0; engG.connect(master);
+  const rumLP = AC.createBiquadFilter(); rumLP.type = 'lowpass'; rumLP.frequency.value = 260; const rumG = AC.createGain(); src(brown).connect(rumLP).connect(rumG).connect(engG);
+  const jetBP = AC.createBiquadFilter(); jetBP.type = 'bandpass'; jetBP.frequency.value = 900; jetBP.Q.value = .6; const jetG = AC.createGain(); src(noiseBuf).connect(jetBP).connect(jetG).connect(engG);
+  const w1 = AC.createOscillator(), w2 = AC.createOscillator(); w1.type = 'sine'; w2.type = 'triangle'; const wG = AC.createGain(); wG.gain.value = 0; w1.connect(wG); w2.connect(wG); wG.connect(engG); w1.start(); w2.start();
+  const wHP = AC.createBiquadFilter(); wHP.type = 'highpass'; wHP.frequency.value = 500; const wLP = AC.createBiquadFilter(); wLP.type = 'lowpass'; wLP.frequency.value = 3000; const windG = AC.createGain(); src(noiseBuf).connect(wHP).connect(wLP).connect(windG).connect(engG);
+  eng = { engG, rumG, rumLP, jetG, jetBP, w1, w2, wG, windG, thr: 0 };
 }
-function ding() { if (!sound || !AC) return; [[880, 0], [660, .45]].forEach(([f, t]) => { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0, AC.currentTime + t); g.gain.linearRampToValueAtTime(.18, AC.currentTime + t + .02); g.gain.exponentialRampToValueAtTime(.001, AC.currentTime + t + 1.2); o.connect(g).connect(AC.destination); o.start(AC.currentTime + t); o.stop(AC.currentTime + t + 1.3); }); }
-function blip(f = 1200) { if (!sound || !AC) return; const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(f, AC.currentTime); o.frequency.exponentialRampToValueAtTime(f * 1.6, AC.currentTime + .12); g.gain.setValueAtTime(.15, AC.currentTime); g.gain.exponentialRampToValueAtTime(.001, AC.currentTime + .25); o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + .3); }
+['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => { if (sound) audioOn(); }, { passive: true }));
+function engineThrust() { const p = L.phase; if (game) return .55; if (!F || F_preview) return .1;
+  if (p === 'gate') return .08; if (p === 'taxi' || p === 'taxiin') return .2; if (p === 'roll') return 1; if (p === 'climb') return L.h < 1000 ? .95 : .8; if (p === 'cruise') return .6; if (p === 'descent') return .25; if (p === 'approach') return .42;
+  if (p === 'land') { const tl = L.t - F.segs[5].t0; return tl > 2 && tl < 14 ? .95 : .18; } return 0; }
+function updateEngine(dt) { if (!eng) return; eng.thr = lerp(eng.thr, engineThrust(), Math.min(1, dt * .6)); const T = eng.thr, k = clamp(L.v / 250, 0, 1), now = AC.currentTime;
+  const win = camMode === 'window' ? 1.25 : camMode === 'globe' ? .5 : 1, on = sound && !document.hidden ? 1 : 0;
+  eng.engG.gain.setTargetAtTime(on * win * .9, now, .3);
+  eng.rumG.gain.setTargetAtTime(.10 + .35 * T, now, .2); eng.rumLP.frequency.setTargetAtTime(180 + 260 * T, now, .2);
+  eng.jetG.gain.setTargetAtTime(.02 + .22 * T * T, now, .2); eng.jetBP.frequency.setTargetAtTime(500 + 1300 * T, now, .3);
+  eng.w1.frequency.setTargetAtTime(95 + 160 * T, now, .4); eng.w2.frequency.setTargetAtTime(1800 + 1700 * T, now, .4); eng.wG.gain.setTargetAtTime(.004 + .016 * T, now, .3);
+  eng.windG.gain.setTargetAtTime(.01 + .07 * k * k, now, .3); }
+function ding() { if (!sound || !AC) return; [[784, 0], [587, .55]].forEach(([f, t]) => { for (const [m, v] of [[1, .16], [2.01, .05], [3, .02]]) { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = f * m; const t0 = AC.currentTime + t; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .015); g.gain.exponentialRampToValueAtTime(.0005, t0 + 1.6); o.connect(g).connect(sfxBus); o.start(t0); o.stop(t0 + 1.7); } }); }
+function blip(f = 1200) { if (!sound || !AC) return; const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(f, AC.currentTime); o.frequency.exponentialRampToValueAtTime(f * 1.6, AC.currentTime + .12); g.gain.setValueAtTime(.15, AC.currentTime); g.gain.exponentialRampToValueAtTime(.001, AC.currentTime + .25); o.connect(g).connect(sfxBus); o.start(); o.stop(AC.currentTime + .3); }
+function noiseHit(t0, dur, vol, type, f, q = 1, dest = sfxBus) { const x = AC.createBufferSource(); x.buffer = noiseBuf; const bf = AC.createBiquadFilter(); bf.type = type; bf.frequency.value = f; bf.Q.value = q; const g = AC.createGain(); g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.0005, t0 + dur); x.connect(bf).connect(g).connect(dest); x.start(t0, Math.random() * 1.5); x.stop(t0 + dur + .05); }
+function touchdownSnd() { if (!sound || !AC) return; const t = AC.currentTime; [0, .35].forEach((d, i) => { noiseHit(t + d, .55, .45, 'bandpass', 1400 + i * 300, 6); const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(70, t + d); o.frequency.exponentialRampToValueAtTime(35, t + d + .4); g.gain.setValueAtTime(.6, t + d); g.gain.exponentialRampToValueAtTime(.001, t + d + .5); o.connect(g).connect(sfxBus); o.start(t + d); o.stop(t + d + .6); }); }
+function applause(sec = 7) { if (!sound || !AC) return; const t = AC.currentTime, n = sec * 60 | 0;
+  for (let i = 0; i < n; i++) { const u = i / n, at = t + u * sec + Math.random() * .1, env = Math.min(1, u * 5) * Math.pow(1 - u, 1.3); noiseHit(at, .05 + Math.random() * .05, .1 * env * (.5 + Math.random()), 'bandpass', 900 + Math.random() * 1800, 1.2); }
+  const x = AC.createBufferSource(); x.buffer = noiseBuf; x.loop = true; const bf = AC.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 1500; bf.Q.value = .5; const g = AC.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.06, t + 1); g.gain.linearRampToValueAtTime(0, t + sec); x.connect(bf).connect(g).connect(sfxBus); x.start(t); x.stop(t + sec + .1);
+  const o = AC.createOscillator(), og = AC.createGain(); o.frequency.setValueAtTime(1800, t + 1.2); o.frequency.linearRampToValueAtTime(2600, t + 1.5); o.frequency.linearRampToValueAtTime(1900, t + 1.9); og.gain.setValueAtTime(0, t + 1.2); og.gain.linearRampToValueAtTime(.035, t + 1.3); og.gain.linearRampToValueAtTime(0, t + 1.95); o.connect(og).connect(sfxBus); o.start(t + 1.2); o.stop(t + 2); }
+// generative music: calm cabin pads, arcade beat for the adventure, marimba for the safari
+const MUS = { mode: null, step: 0, next: 0 };
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+function tone(type, m, t, dur, vol, att = .01, send = 0) { const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = mtof(m); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + att); g.gain.exponentialRampToValueAtTime(.0003, t + dur); o.connect(g).connect(musBus); if (send) { const sg = AC.createGain(); sg.gain.value = send; g.connect(sg).connect(rev); } o.start(t); o.stop(t + dur + .05); }
+const PROG = { calm: [[53, 57, 60, 64], [57, 60, 64, 67], [50, 53, 57, 60], [48, 52, 55, 62]], arcade: [[45, 48, 52], [41, 45, 48], [48, 52, 55], [43, 47, 50]], safari: [[48, 52, 55], [53, 57, 60], [55, 59, 62], [48, 52, 55]] };
+function musicMode() { if (!music || !sound || document.hidden) return null; if (game) return game.mode === 'safari' ? 'safari' : 'arcade'; return 'calm'; }
+function musicTick() {
+  if (!AC || AC.state !== 'running') return; const mode = musicMode(), now = AC.currentTime;
+  musBus.gain.setTargetAtTime(mode ? (duck > now ? .3 : 1) * (mode === 'calm' ? .5 : .55) : 0, now, .5);
+  if (mode !== MUS.mode) { MUS.mode = mode; MUS.step = 0; MUS.next = now + .15; }
+  if (!mode) return;
+  const spb = mode === 'calm' ? 60 / 70 / 2 : mode === 'arcade' ? 60 / 132 / 4 : 60 / 104 / 2;
+  if (MUS.next < now) MUS.next = now + .05;
+  while (MUS.next < now + .3) { const t = MUS.next, st = MUS.step, P = PROG[mode];
+    if (mode === 'calm') { const ch = P[Math.floor(st / 16) % 4];
+      if (st % 16 === 0) { ch.forEach((m, i) => tone('triangle', m, t + i * .05, spb * 16 + 1.5, .03, 1.6, .3)); tone('sine', ch[0] - 12, t, spb * 16, .07, .8); }
+      if (st % 2 === 0 && Math.random() < .45) { const pent = [0, 2, 4, 7, 9]; tone('sine', ch[0] + 12 + pent[Math.random() * 5 | 0] + (Math.random() < .3 ? 12 : 0), t, 2.2, .04, .005, .55); }
+    } else if (mode === 'arcade') { const ch = P[Math.floor(st / 16) % 4], q = st % 16;
+      if (q % 4 === 0) { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + .15); g.gain.setValueAtTime(.35, t); g.gain.exponentialRampToValueAtTime(.001, t + .2); o.connect(g).connect(musBus); o.start(t); o.stop(t + .22); }
+      if (q === 4 || q === 12) noiseHit(t, .14, .16, 'bandpass', 1800, .8, musBus);
+      if (q % 2 === 1) noiseHit(t, .04, .05, 'highpass', 7000, 1, musBus);
+      if (q % 2 === 0) tone('square', ch[0] - 12 + (q % 8 === 6 ? 12 : 0), t, spb * 1.8, .04, .005);
+      tone('triangle', ch[q % 3] + 12 + (q >= 8 ? 12 : 0), t, spb * 1.5, .025, .003, .2);
+    } else { const bar = Math.floor(st / 8) % 4, ch = P[bar], q = st % 8, mel = [0, 4, 7, 9, 7, 4, 2, 4];
+      if (q % 2 === 0) tone('sine', ch[0] - 12, t, .5, .07, .005);
+      if (Math.random() < .7) { const m = ch[0] + 12 + mel[(st + bar) % 8]; tone('sine', m, t, .35, .055, .002, .3); tone('sine', m + 24, t, .12, .012, .002); }
+      if (q % 2 === 1) noiseHit(t, .05, .035, 'highpass', 5000, 1, musBus);
+    }
+    MUS.step++; MUS.next += spb; }
+}
+setInterval(musicTick, 90);
+// captain announcements and route guide cards (with Spanish speech when the phone has a voice)
+let esVoice = null; const hasTTS = 'speechSynthesis' in window;
+function pickVoice() { const vs = speechSynthesis.getVoices() || []; esVoice = vs.find(v => v.lang === 'es-ES' && /jorge|pablo|alvaro|diego|enrique|male/i.test(v.name)) || vs.find(v => v.lang === 'es-ES') || vs.find(v => (v.lang || '').startsWith('es')) || null; }
+if (hasTTS) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+const captQ = []; let captBusy = false, captTO = 0;
+function announce(m) { captQ.push(m); if (captQ.length > 3) captQ.splice(0, captQ.length - 3); if (!captBusy) nextCapt(); }
+const captain = (text, speak = text) => announce({ kind: 'capt', title: 'Comandante · Capel Viana Airlines', text, speak });
+function nextCapt() {
+  const m = captQ.shift(), card = $('capt'); if (!m) { captBusy = false; card.classList.remove('on'); return; } captBusy = true;
+  card.className = 'glass ' + m.kind; card.querySelector('.ct').textContent = m.title; card.querySelector('.cx').textContent = m.text; card.querySelector('.cg').textContent = m.tag || ''; void card.offsetWidth; card.classList.add('on');
+  const done = () => { clearTimeout(captTO); captTO = setTimeout(() => { card.classList.remove('on'); setTimeout(nextCapt, 700); }, 1400); };
+  const minMs = Math.max(5500, m.text.length * 60);
+  if (m.kind === 'capt') ding(); else blip(900);
+  if (voice && sound && hasTTS && m.speak) {
+    setTimeout(() => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(m.speak); u.lang = 'es-ES'; if (esVoice) u.voice = esVoice; u.rate = m.kind === 'capt' ? .98 : 1.02; u.pitch = m.kind === 'capt' ? .85 : 1; let ended = false; const fin = () => { if (!ended) { ended = true; done(); } }; u.onend = fin; u.onerror = fin; if (AC) duck = AC.currentTime + Math.max(4, m.speak.length * .075); speechSynthesis.speak(u); captTO = setTimeout(fin, minMs + m.speak.length * 80); } catch { captTO = setTimeout(done, minMs); } }, m.kind === 'capt' ? 1500 : 300);
+  } else captTO = setTimeout(done, minMs);
+}
+$('capt').onclick = () => { if (hasTTS) speechSynthesis.cancel(); clearTimeout(captTO); $('capt').classList.remove('on'); setTimeout(nextCapt, 500); };
+function localTime(ap, ms) { const tz = tzOf(ap.code, ap.country); try { return new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined }).format(new Date(ms)); } catch { return fmtClock(ms); } }
+const durSay = sec => { const m = Math.max(1, Math.round(sec / 60)), h = Math.floor(m / 60), r = m % 60; return (h ? `${h} ${h === 1 ? 'hora' : 'horas'}` : '') + (h && r ? ' y ' : '') + (r ? `${r} minutos` : ''); };
+const greet = () => { const hr = new Date().getHours(); return hr < 13 ? 'Buenos días' : hr < 21 ? 'Buenas tardes' : 'Buenas noches'; };
+/* ---------- flight events: captain, route guide, landing ---------- */
+let ann = {}, landSkip = false, lcStage = 0, rehearsal = null;
+function onPhase(p, prev) {
+  if (F_preview) return;
+  const m = PHASE_MSG[p]; const msg = typeof m === 'function' ? m() : m;
+  if (p === 'taxi') captain('Tripulación de cabina, puertas en automático y comprobación cruzada. Iniciamos el rodaje hacia la pista.');
+  else if (p === 'roll') { toast(msg); captain('Tripulación, despegue autorizado. ¡Allá vamos!'); }
+  else if (p === 'climb') toast(msg);
+  else if (p === 'cruise' && prev === 'climb') captain(`Ya estamos en crucero a ${fmtN(Math.round(L.h / 100) * 100)} metros, a unos ${spdTxt(L.v)}. Fuera hace ${Math.round(15 - 6.5 * Math.min(L.h, 11000) / 1000)} °C. Os avisaré cuando pasemos por sitios interesantes.`, `Señoras y señores, ya estamos en crucero, a ${fmtN(Math.round(L.h / 100) * 100)} metros de altitud. Fuera la temperatura es de ${Math.abs(Math.round(15 - 6.5 * Math.min(L.h, 11000) / 1000))} grados bajo cero. Les iré avisando cuando pasemos por lugares interesantes.`);
+  else if (p === 'descent' && (prev === 'cruise' || prev === 'climb')) captain(`Iniciamos el descenso hacia ${F.B.city}. Volved a vuestros asientos y abrochaos el cinturón. En ${F.B.city} son las ${localTime(F.B, Date.now())}.`, `Señoras y señores, iniciamos el descenso hacia ${F.B.city}. Por favor, vuelvan a sus asientos y abróchense el cinturón. La hora local en ${F.B.city} es las ${localTime(F.B, Date.now())}.`);
+  else if (p === 'approach' && prev === 'descent') captain('Tripulación de cabina, ocupen sus puestos para el aterrizaje.');
+  else if (p === 'land' && prev === 'approach') touchdown();
+  else if (p === 'taxiin' && rehearsal) setTimeout(() => rehearsal && dialog('<h2>¡Aterrizaje completado!</h2><p>¿Volvemos a tu vuelo donde lo dejaste?</p>', [['Quedarme aquí', '', () => { rehearsal = null; }], ['Volver a mi vuelo', 'pri', endRehearsal]]), 9000);
+}
+function touchdown() {
+  touchdownSnd(); smokeT = 1.2; if (!game) { setTimeout(() => { applause(7); confetti(); banner(`¡Bienvenidos a ${F.B.city}!`, `Hora local ${localTime(F.B, Date.now())}`); }, 2200); }
+  setTimeout(() => captain(`Bienvenidos a ${F.B.city}. Son las ${localTime(F.B, Date.now())}, hora local. Permaneced sentados hasta que el avión se detenga. Gracias por volar con Capel Viana Airlines.`, `Señoras y señores, bienvenidos a ${F.B.city}. Son las ${localTime(F.B, Date.now())}, hora local. Por favor, permanezcan sentados con el cinturón abrochado hasta que el avión se detenga por completo. En nombre de toda la tripulación, gracias por volar con Capel Viana Airlines.`), 10000);
+}
+function flightEvents() {
+  if (F_preview || !F) return;
+  if (!ann.c3k && L.phase === 'climb' && L.h > 3000) { ann.c3k = true; const rem = remaining(); captain(`Hemos despegado de ${F.A.city}. Seguimos subiendo hacia los ${fmtN(Math.round(F.Hc / 100) * 100)} metros. Llegada a ${F.B.city} a las ${localTime(F.B, Date.now() + rem * 1000)}, hora local.`, `Señoras y señores, les habla de nuevo el comandante. Hemos despegado de ${F.A.city} y seguimos ascendiendo hasta nuestra altitud de crucero de ${fmtN(Math.round(F.Hc / 100) * 100)} metros. Llegaremos a ${F.B.city} hacia las ${localTime(F.B, Date.now() + rem * 1000)}, hora local.`); }
+  if (!ann.half && L.phase === 'cruise' && L.s > F.D / 2 && F.Dkm > 600) { ann.half = true; const km = fmtN(Math.round((F.D - L.s) / 10000) * 10); captain(`¡Ya llevamos la mitad del viaje! Quedan unos ${km} km hasta ${F.B.city}, más o menos ${fmtDur(remaining() - 900)}.`, `Ya hemos recorrido la mitad del camino. Nos quedan unos ${km} kilómetros hasta ${F.B.city}, aproximadamente ${durSay(remaining() - 900)}.`); }
+  if (!['climb', 'cruise', 'descent', 'approach'].includes(L.phase)) return;
+  for (const it of F.guide) { if (it.done) continue; if (L.s > it.s + 150000) { it.done = true; continue; }
+    const lead = it.g[4] === 'c' || it.g[4] === 'w' ? 35000 : 60000; if (L.s >= it.s - lead) { if (game || captQ.length > 1) break; it.done = true; guideCard(it); break; } }
+}
+const KIND = { c: 'Ciudad', m: 'Montañas', a: 'Agua', i: 'Isla', d: 'Región', w: 'Maravilla' };
+function sideOf(g) { const d = gcDist(toVec(L.lat, L.lon), toVec(g[1], g[2])); if (d < Math.max(20, g[3] * .75)) return g[3] > 120 ? 'Sobrevolando' : 'Justo debajo'; const rb = ((bearing(L.lat, L.lon, g[1], g[2]) - L.hdg) % 360 + 540) % 360 - 180; return Math.abs(rb) < 25 ? 'Delante' : Math.abs(rb) > 155 ? 'Detrás' : rb > 0 ? 'A la derecha' : 'A la izquierda'; }
+function guideCard(it) { const g = it.g, side = sideOf(g); it.side = side; const where = { 'Sobrevolando': 'Estamos sobrevolando', 'Justo debajo': 'Justo debajo de nosotros', 'Delante': 'Justo delante', 'Detrás': 'Detrás de nosotros', 'A la derecha': 'A la derecha', 'A la izquierda': 'A la izquierda' }[side];
+  announce({ kind: 'guide', title: g[0], tag: `${side} · ${KIND[g[4]] || ''}`, text: g[5], speak: `${where}: ${g[0]}. ${g[5]}` }); }
+function guideList() {
+  if (!F || !F.guide.length) { dialog('<h2>Guía de ruta</h2><p>En esta ruta no tengo lugares destacados guardados. ¡Disfruta de las nubes!</p>', [['Cerrar', 'pri']]); return; }
+  const rows = F.guide.map(it => { const g = it.g, past = it.done || L.s > it.s + 20000; let when = ''; if (!past) { const dt = (tForS(Math.min(it.s, F.D - 1)) - L.t); when = dt < 90 ? 'ahora' : `en ${fmtDur(dt)}`; }
+    return `<div class="gi${past ? ' past' : ''}"><div><b>${g[0]}</b><span>${KIND[g[4]] || ''}${it.side ? ' · ' + it.side.toLowerCase() : ''}</span></div><em class="num">${past ? 'visto' : when}</em><p>${g[5]}</p></div>`; }).join('');
+  dialog(`<h2>Guía de ruta</h2><p>Lo que vas a ver entre ${F.A.city} y ${F.B.city}. Te aviso cuando lleguemos a cada sitio.</p><div class="glist">${rows}</div>`, [['Cerrar', 'pri']]);
+}
+// landing camera: low chase on final, a fixed spot beside the touchdown zone, then a roll-out chase
+function landCam() {
+  if (!F || game || F_preview || !autoLand || landSkip || camMode === 'window' || camMode === 'globe') { lcStage = 0; return null; }
+  const dx = F.segs[5].s0 - L.s, ph = L.phase; let st = 0, r = null; const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  if (ph === 'approach' && L.h < 1400 && L.h > 60 && dx > 0) { st = 1; r = { t: V(-62, -1.5, -7), l: V(220, -16, 0), f: 44 }; }
+  else if ((ph === 'approach' && L.h <= 60 && dx > 0) || (ph === 'land' && dx > -450)) { st = 2; r = { t: V(dx + 170, land.position.y + 3.2, 58), l: V(0, 0, 0), f: 30, lock: true }; }
+  else if (ph === 'land' || (ph === 'taxiin' && L.t - F.segs[6].t0 < 12)) { st = 3; r = { t: V(-30, 3.5, 16), l: V(12, 0, 0), f: 48 }; }
+  if (r) { r.snap = st !== lcStage; lcStage = st; $('lcl').classList.toggle('on', true); } else { lcStage = 0; $('lcl').classList.remove('on'); } return r;
+}
+// approach lights, rabbit strobes, PAPI and runway lights
+const ALN = 160, alPos = new Float32Array(ALN * 3), alCol = new Float32Array(ALN * 3); const alG = new THREE.BufferGeometry(); alG.setAttribute('position', new THREE.BufferAttribute(alPos, 3)); alG.setAttribute('color', new THREE.BufferAttribute(alCol, 3));
+const alM = new THREE.PointsMaterial({ map: GLOW, size: 9, sizeAttenuation: true, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+const appL = new THREE.Points(alG, alM); appL.frustumCulled = false; appL.visible = false; scene.add(appL);
+const rabbit = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(3, 3, 3.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); rabbit.scale.setScalar(11); rabbit.visible = false; scene.add(rabbit);
+function smokeTex() { const [c, x] = cvs(64, 64); const g = x.createRadialGradient(32, 32, 2, 32, 32, 30); g.addColorStop(0, 'rgba(235,235,235,.9)'); g.addColorStop(1, 'rgba(220,220,220,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
+const smokeM = new THREE.SpriteMaterial({ map: smokeTex(), transparent: true, depthWrite: false }); const smokes = []; let smokeT = 0;
+function updateLanding(dt, ds) {
+  const arr = F && !game && !F_preview && L.s > F.D - 25000 && (L.phase === 'approach' || L.phase === 'land' || L.phase === 'taxiin' || L.phase === 'descent');
+  appL.visible = !!arr; if (arr) { const xTh = F.segs[5].s0 - 400 - L.s, gy = land.position.y + 1; let n = 0; const put = (x, z, r, g, b) => { if (n >= ALN) return; alPos.set([x, gy, z], n * 3); alCol.set([r, g, b], n * 3); n++; };
+    for (let i = 1; i <= 22; i++) { const x = xTh - i * 30; for (const z of [-4, -2, 0, 2, 4]) put(x, z, 1.6, 1.5, 1.2); if (i === 10) for (let z = -15; z <= 15; z += 2.5) put(x, z, 1.6, 1.5, 1.2); }
+    for (let z = -22; z <= 22; z += 4) put(xTh, z, .3, 1.8, .5);
+    for (let z = -22; z <= 22; z += 4) put(xTh + 4500, z, 1.8, .2, .15);
+    const papiHigh = L.h > (F.segs[5].s0 - L.s) * 0.0524 + 15; [0, 1, 2, 3].forEach(i => { const white = i < 2 || (papiHigh && i < 3); put(xTh + 300, -32 - i * 9, white ? 1.8 : 1.8, white ? 1.8 : .15, white ? 1.8 : .1); });
+    for (; n < ALN; n++) alPos.set([0, -1e6, 0], n * 3);
+    alG.attributes.position.needsUpdate = true; alG.attributes.color.needsUpdate = true; alM.size = 4 + L.night * 5; alM.opacity = .55 + L.night * .45;
+    const rp = (performance.now() / 1000 * 2) % 1; rabbit.visible = L.phase !== 'taxiin'; rabbit.position.set(xTh - 660 + rp * 630, gy + .5, 0); rabbit.material.opacity = .4 + L.night * .6;
+  } else rabbit.visible = false;
+  // tyre smoke at touchdown
+  if (smokeT > 0) { smokeT -= dt; PU.body.updateMatrixWorld(); for (const z of [2.9, -2.9]) { const s = new THREE.Sprite(smokeM.clone()); s.position.set(-1.2, -3.6, z).applyMatrix4(PU.body.matrixWorld); s.userData = { life: 2.6, g: 0 }; s.scale.setScalar(2); scene.add(s); smokes.push(s); } }
+  for (let i = smokes.length - 1; i >= 0; i--) { const s = smokes[i], u = s.userData; u.life -= dt; s.position.x -= ds * .85; s.position.y += dt * .8; const sc = 2 + (2.6 - u.life) * 5; s.scale.setScalar(sc); s.material.opacity = Math.max(0, u.life / 2.6) * .8; if (u.life <= 0) { scene.remove(s); s.material.dispose(); smokes.splice(i, 1); } }
+}
+function confetti() { const dpr = Math.min(2, devicePixelRatio || 1), c = document.createElement('canvas'); c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5'; c.width = innerWidth * dpr; c.height = innerHeight * dpr; document.body.append(c); const x = c.getContext('2d');
+  const cols = ['#ff6a45', '#ffc94a', '#5fe0ff', '#ffffff', '#7dffa8', '#c08bff']; const P = Array.from({ length: 170 }, () => ({ x: Math.random() * c.width, y: -Math.random() * c.height * .6, vx: (Math.random() - .5) * 2, vy: 2 + Math.random() * 3, r: Math.random() * 6, vr: (Math.random() - .5) * .3, w: 7 + Math.random() * 6, h: 4 + Math.random() * 4, c: cols[Math.random() * 6 | 0] }));
+  const t0 = performance.now(); (function step(now) { const el = (now - t0) / 1000; x.clearRect(0, 0, c.width, c.height); x.globalAlpha = clamp(6 - el, 0, 1); for (const q of P) { q.x += q.vx * dpr; q.y += q.vy * dpr; q.vy += .03; q.r += q.vr; x.save(); x.translate(q.x, q.y); x.rotate(q.r); x.fillStyle = q.c; x.fillRect(-q.w * dpr / 2, -q.h * dpr / 2, q.w * dpr, q.h * dpr * Math.abs(Math.cos(q.r * 2))); x.restore(); } if (el < 6.5) requestAnimationFrame(step); else c.remove(); })(t0); }
+function rehearse() {
+  if (!F || F_preview) return; if (L.src === 'gps') { toast('El ensayo de aterrizaje solo funciona sin GPS: desactívalo un momento en Ajustes.'); return; }
+  if (game) endGame(); rehearsal = { ...clock }; landSkip = false; F.guide.forEach(g => { if (g.s > F.D - 40000) g.done = true; }); hideAll(); setSim(tForS(F.segs[5].s0 - 9000), 1); lastPhase = 'approach'; ann.half = ann.c3k = true;
+  if (!['chase', 'side', 'orbit', 'cine'].includes(camMode)) setCam('chase'); $('rhb').classList.remove('hide'); toast(`Ensayo de aterrizaje en ${F.B.city}: tomamos tierra en un par de minutos.`, 5000);
+}
+function endRehearsal() { if (!rehearsal) return; clock = rehearsal; rehearsal = null; store.set('flight', { o: F.o, d: F.d, clock }); $('rhb').classList.add('hide'); hideAll(); lastPhase = null; compute(); lastPhase = L.phase; toast('De vuelta a tu vuelo.'); }
+
 
 /* ---------- live state ---------- */
 const L = { t: 0, s: 0, v: 0, h: 0, lat: 0, lon: 0, hdg: 0, seg: 'gate', phase: 'gate', src: 'sim', vmax: 0, hmax: 0, vrot: 0, country: null, sun: 0, night: 0, vs: 0 };
@@ -610,8 +770,9 @@ function updateScene(dt) {
   for (const m of [landM.map, landM.emissiveMap]) m.offset.x = (flown / 2000) % 1;
   const dim = 1 - L.night * 0.72; landM.emissiveIntensity = L.night * 1.1; landM.color.setScalar(dim); seaU.dim.value = 1 - L.night * .75; strip.material.color.setScalar(Math.max(0.35, dim));
   const nearAp = h < 1500 && (L.s < 20000 || L.s > F.D - 20000);
-  strip.visible = edgeL.visible = nearAp; strip.material.map.offset.x = (flown / 60) % 1;
-  if (nearAp) { const m4 = new THREE.Matrix4(); for (let i = 0; i < 200; i++) { const x = ((i >> 1) * 60 - (flown % 60)) - 1500; m4.makeTranslation(x, 0, (i & 1 ? 23 : -23)); edgeL.setMatrixAt(i, m4); } edgeL.instanceMatrix.needsUpdate = true; edgeL.material.color.setScalar(0.4 + L.night * 0.8).multiply(C('#ffe2a0')); }
+  strip.visible = edgeL.visible = nearAp; const arrRw = nearAp && L.s > F.D / 2 && !game; const xTh = F.segs[5].s0 - 400 - L.s;
+  if (arrRw) { strip.scale.x = 4500 / 6000; strip.position.x = xTh + 2250; strip.material.map.repeat.x = 75; strip.material.map.offset.x = 0; } else { strip.scale.x = 1; strip.position.x = 1500; strip.material.map.repeat.x = 100; strip.material.map.offset.x = (flown / 60) % 1; }
+  if (nearAp) { const m4 = new THREE.Matrix4(); for (let i = 0; i < 200; i++) { const x = arrRw ? xTh + (i >> 1) * 45 : ((i >> 1) * 60 - (flown % 60)) - 1500; m4.makeTranslation(x, 0, (i & 1 ? 23 : -23)); edgeL.setMatrixAt(i, m4); } edgeL.instanceMatrix.needsUpdate = true; edgeL.material.color.setScalar(0.4 + L.night * 0.8).multiply(C('#ffe2a0')); }
   // clouds
   const cov = game ? .25 : weather(L.lat, L.lon); tmpC.copy(e > 8 ? C('#ffffff') : e > -3 ? C('#ffc9a6') : C('#4a5878')); if (L.night > .5) tmpC.multiplyScalar(.55);
   cloudMs.forEach(m => { m.color.copy(tmpC); m.opacity = .97 - L.night * .35; });
@@ -641,7 +802,8 @@ function updateScene(dt) {
   PU.paint.emissiveIntensity = L.night * 1.3;
   // environment map refresh
   envT -= dt; if (envT <= 0) { envT = 15; refreshEnv(); }
-  if (eng && sound) { const k = clamp(v / 250, 0, 1); eng.g.gain.value = lerp(eng.g.gain.value, (L.phase === 'gate' ? 0.05 : 0.12 + 0.18 * k) * (camMode === 'window' ? 1.3 : 1), 0.05); eng.og.gain.value = 0.012 + 0.02 * k; eng.osc.frequency.value = 150 + 110 * k; } else if (eng) { eng.g.gain.value = 0; eng.og.gain.value = 0; }
+  updateEngine(dt);
+  updateLanding(dt, ds);
 }
 const pmrem = new THREE.PMREMGenerator(renderer); const envScene = new THREE.Scene(); const envSky = sky.clone(); envSky.scale.setScalar(0.001); envScene.add(envSky);
 let envRT = null; function refreshEnv() { const rt = pmrem.fromScene(envScene, 0.02, 0.1, 1000); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; scene.environmentIntensity = 0.55; }
@@ -650,7 +812,9 @@ function updateCamera(dt) {
   const k = 1 - Math.exp(-dt * 3);
   let target = new THREE.Vector3(), look = new THREE.Vector3(), fov = 50;
   const pp = plane.position;
-  if (camMode === 'chase' && game) { const ks = cam.aspect < 0.8 ? 1.3 : 1; target.set(-46 * ks, 15 * ks + pp.y * .8, pp.z * .8); look.set(140, pp.y * .5 + (game.mode === 'safari' ? -38 : 4), pp.z * .6); fov = 58 + (game.boost > 0 ? 14 : 0); }
+  const lc = landCam();
+  if (lc) { target.copy(lc.t); look.copy(lc.l); fov = lc.f; if (lc.snap) { camPos.copy(target); camLook.copy(look); cam.fov = fov; cam.updateProjectionMatrix(); } }
+  else if (camMode === 'chase' && game) { const ks = cam.aspect < 0.8 ? 1.3 : 1; target.set(-46 * ks, 15 * ks + pp.y * .8, pp.z * .8); look.set(140, pp.y * .5 + (game.mode === 'safari' ? -38 : 4), pp.z * .6); fov = 58 + (game.boost > 0 ? 14 : 0); }
   else if (camMode === 'chase') { const ks = cam.aspect < 0.8 ? 1.5 : 1; target.set(-44 * ks, 10 * ks, 0).add(new THREE.Vector3(0, pp.y * .7, pp.z * .7)); look.set(0, 2, 0).add(pp); fov = 50; }
   else if (camMode === 'side') { const ks = cam.aspect < 0.8 ? 1.7 : 1; target.set(-6, 3, 52 * ks); look.set(-3, 0, 0); fov = 40; }
   else if (camMode === 'orbit') { const d = orbit.dist; target.set(-Math.cos(orbit.yaw) * Math.cos(orbit.pitch) * d, Math.sin(orbit.pitch) * d + 2, Math.sin(orbit.yaw) * Math.cos(orbit.pitch) * d); const planOpen = !$('plan').classList.contains('hide'); look.set(0, planOpen ? (cam.aspect < 1 ? -16 : -4) : 1, 0); fov = 48; if (ptrs.size === 0 && planOpen) orbit.yaw += dt * 0.08; }
@@ -658,7 +822,7 @@ function updateCamera(dt) {
   else if (camMode === 'window') { PU.body.updateMatrixWorld(); target.set(5.5, 0.85, 1.72).applyMatrix4(PU.body.matrixWorld); look.set(-5, -1.6, 14).applyMatrix4(PU.body.matrixWorld); fov = 64; camPos.copy(target); camLook.copy(look); }
   // keep camera above ground
   const gy = land.position.y + 2; if (target.y < gy) target.y = gy;
-  if (camMode !== 'window') { camPos.lerp(target, k); camLook.lerp(look, k); }
+  if (lc && lc.lock) { camPos.copy(target); camLook.copy(look); } else if (camMode !== 'window' || lc) { camPos.lerp(target, k); camLook.lerp(look, k); }
   cam.position.copy(camPos); cam.lookAt(camLook); if (Math.abs(cam.fov - fov) > .1) { cam.fov = lerp(cam.fov, fov, k); cam.updateProjectionMatrix(); }
   if (game && game.shake > 0) { game.shake -= dt; cam.position.x += (Math.random() - .5) * 2; cam.position.y += (Math.random() - .5) * 2; }
   sky.position.copy(cam.position); stars.position.copy(cam.position);
@@ -698,7 +862,7 @@ function hud() {
   const fr = clamp(L.s / F.D, 0, 1); $('barf').style.width = fr * 100 + '%'; $('barp').style.left = fr * 100 + '%';
   if (document.activeElement !== $('scrub')) $('scrub').value = Math.round(clamp(L.t / F.T, 0, 1) * 1000);
   $('pmid').textContent = L.phase === 'arrived' ? `${fmtN(Math.round(F.Dkm))} km` : `${fmtN(Math.round((F.D - L.s) / 1000))} km restantes`;
-  $('parr').textContent = `llegada ${fmtClock(Date.now() + rem * 1000)}`;
+  $('parr').textContent = `llegada ${localTime(F.B, Date.now() + rem * 1000)}`;
   $('phaset').textContent = PHASE[L.phase] + (clock.mult !== 1 && L.src !== 'gps' ? (clock.mult === 0 ? ' · en pausa' : ` · ×${clock.mult}`) : '');
   const where = L.country ? `Sobre ${esName(L.country)}` : (L.h > 50 ? 'Sobre el mar' : `En ${L.s < F.D / 2 ? F.A.city : F.B.city}`);
   $('below').textContent = `${where} · ${fmtN(Math.abs(L.lat), 1)}° ${L.lat >= 0 ? 'N' : 'S'} ${fmtN(Math.abs(L.lon), 1)}° ${L.lon >= 0 ? 'E' : 'O'}`;
@@ -706,7 +870,8 @@ function hud() {
   $('chipt').textContent = gpsLive() ? `GPS ±${Math.round(gps.fix.acc)} m` : gps.status === 'search' ? 'Buscando GPS' : gps.status === 'denied' ? 'Sin GPS · simulado' : 'Simulado';
   $('gpsinfo').textContent = !gps.on ? 'Desactivado: posición simulada' : gpsLive() ? `Señal buena (±${Math.round(gps.fix.acc)} m)` : gps.status === 'denied' ? gps.err : 'Buscando señal…';
   // phase events
-  if (L.phase !== lastPhase) { if (lastPhase && PHASE_MSG[L.phase]) { const m = PHASE_MSG[L.phase]; toast(typeof m === 'function' ? m() : m); ding(); } lastPhase = L.phase; if (L.phase === 'arrived') setTimeout(summary, 1500); }
+  if (L.phase !== lastPhase) { if (lastPhase) onPhase(L.phase, lastPhase); lastPhase = L.phase; if (L.phase === 'arrived') setTimeout(summary, 1500); }
+  flightEvents();
   if (L.h > 1000 && L.country !== lastCountry && L.phase !== 'gate') { if (lastCountry !== undefined && L.country) toast(`Sobrevolando ${esName(L.country)}`); lastCountry = L.country; } else if (L.h <= 1000) lastCountry = L.country;
   const acts = L.phase === 'taxi' || L.phase === 'gate' ? 'to' : L.phase === 'arrived' ? 'sum' : '';
   if (acts !== lastActs) { lastActs = acts; $('acts').innerHTML = acts === 'to' ? '<button class="btn pri" id="aTO">Despegamos ya</button>' : acts === 'sum' ? '<button class="btn pri" id="aSum">Resumen del vuelo</button><button class="btn" id="aNew">Nuevo vuelo</button>' : '';
@@ -734,13 +899,17 @@ $('closem').onclick = hideAll; $('newf').onclick = openPlan;
 function syncSeg() {
   document.querySelectorAll('#units button').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === units));
   document.querySelectorAll('#mults button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === clock.mult));
-  $('tgps').setAttribute('aria-checked', gps.on); $('tq').setAttribute('aria-checked', hiQ); $('tsnd').setAttribute('aria-checked', sound);
+  $('tgps').setAttribute('aria-checked', gps.on); $('tq').setAttribute('aria-checked', hiQ); $('tsnd').setAttribute('aria-checked', sound); $('tmus').setAttribute('aria-checked', music); $('tvoz').setAttribute('aria-checked', voice); $('tlcam').setAttribute('aria-checked', autoLand);
 }
 document.querySelectorAll('#units button').forEach(b => b.onclick = () => { units = b.dataset.u; store.set('units', units); syncSeg(); hud(); });
 document.querySelectorAll('#mults button').forEach(b => b.onclick = () => { setSim(simNow(), +b.dataset.m); syncSeg(); hud(); });
 $('tq').onclick = () => { hiQ = !hiQ; store.set('hiq', hiQ); resize(); syncSeg(); };
 $('tgps').onclick = () => { gps.on = !gps.on; store.set('gps', gps.on); startGPS(); syncSeg(); };
-$('tsnd').onclick = () => { sound = !sound; store.set('snd', sound); if (sound) { audioOn(); AC?.resume(); } syncSeg(); };
+$('tsnd').onclick = () => { sound = !sound; store.set('snd2', sound); if (sound) audioOn(); else if (hasTTS) speechSynthesis.cancel(); syncSeg(); };
+$('tmus').onclick = () => { music = !music; store.set('mus', music); if (music && sound) audioOn(); syncSeg(); };
+$('tvoz').onclick = () => { voice = !voice; store.set('voz', voice); if (!voice && hasTTS) speechSynthesis.cancel(); syncSeg(); };
+$('tlcam').onclick = () => { autoLand = !autoLand; store.set('lcam', autoLand); syncSeg(); };
+$('guideB').onclick = () => { hideAll(); guideList(); }; $('rehB').onclick = () => rehearse(); $('rhb').onclick = () => endRehearsal();
 
 /* plan */
 const sel = { o: null, d: null };
@@ -764,16 +933,17 @@ function planSummary() {
   if (!ok) { planF = null; return; }
   planF = buildFlight(sel.o, sel.d);
   $('sum').innerHTML = `<div class="row"><div class="f"><span>Distancia</span><b class="num">${fmtN(Math.round(planF.Dkm))} km</b></div><div class="f"><span>Duración aprox.</span><b class="num">${fmtDur(planF.T - 660)}</b></div><div class="f"><span>Crucero</span><b class="num">${fmtN(Math.round(planF.Hc / 100) * 100)} m</b></div></div>
-  <div class="over">Rumbo inicial <b>${Math.round(planF.brg)}° ${CARD[Math.round(planF.brg / 22.5) % 16]}</b> · ${planF.wind > 1.01 ? 'con viento de cola típico' : planF.wind < 0.99 ? 'con viento de cara típico' : 'sin viento destacable'}${planF.over.length ? `<br>Pasaréis sobre <b>${planF.over.slice(0, 9).join(', ')}${planF.over.length > 9 ? '…' : ''}</b>` : ''}</div>`;
+  <div class="over">Rumbo inicial <b>${Math.round(planF.brg)}° ${CARD[Math.round(planF.brg / 22.5) % 16]}</b> · ${planF.wind > 1.01 ? 'con viento de cola típico' : planF.wind < 0.99 ? 'con viento de cara típico' : 'sin viento destacable'}${planF.over.length ? `<br>Pasaréis sobre <b>${planF.over.slice(0, 9).join(', ')}${planF.over.length > 9 ? '…' : ''}</b>` : ''}${planF.guide.length ? `<br>Por el camino: <b>${planF.guide.slice(0, 6).map(x => x.g[0]).join(', ')}${planF.guide.length > 6 ? '…' : ''}</b>` : ''}</div>`;
 }
 function startFlight(inAir) {
-  if (!planF) return; F = planF; F_preview = false; L.vmax = L.hmax = L.vrot = 0; lastPhase = null; lastCountry = undefined; groundAlt = null; flown = 0; setupGlobeRoute();
+  if (!planF) return; F = planF; F_preview = false; ann = {}; landSkip = false; rehearsal = null; F.guide.forEach(g => g.done = false); L.vmax = L.hmax = L.vrot = 0; lastPhase = null; lastCountry = undefined; groundAlt = null; flown = 0; setupGlobeRoute();
   store.set('last', { o: F.o, d: F.d });
   if (inAir) { const total = Math.round((F.segs[5].t0 - F.segs[2].t0) / 60);
     dialog(`<h2>¿Cuánto hace que despegasteis?</h2><p>Coloco el avión en su punto estimado de la ruta. Luego puedes ajustarlo arrastrando la barra de progreso.</p><input id="ago" type="range" min="0" max="${total}" value="${Math.min(30, total)}" style="width:100%;height:44px"><p class="num" id="agov" style="font-size:22px;color:#fff;margin-top:6px"></p>`, [['Colocar el avión', 'pri', () => { setSim(F.segs[2].t0 + (+$('ago').value) * 60, 1); go(); }]]);
     const upd = () => $('agov').textContent = `Hace ${fmtDur(+$('ago').value * 60)}`; $('ago').oninput = upd; upd();
   } else { setSim(0, 1); go(); }
-  function go() { hideAll(); $('hud').classList.remove('hide'); setCam(store.get('cam', 'chase') === 'globe' ? 'chase' : store.get('cam', 'chase')); toast(`Capel Viana Airlines les da la bienvenida a bordo del vuelo ${flightNo()}: ${F.A.city} → ${F.B.city}, unas ${fmtDur(F.T - 660)}.`, 6000); if (sound) { audioOn(); AC?.resume(); } }
+  function go() { hideAll(); $('hud').classList.remove('hide'); setCam(store.get('cam', 'chase') === 'globe' ? 'chase' : store.get('cam', 'chase')); if (sound) audioOn(); compute(); const rem0 = remaining(); ann.welcome = true; if (inAir) F.guide.forEach(g => { if (g.s < L.s + 30000) g.done = true; });
+    captain(`Bienvenidos a bordo del vuelo ${flightNo()} de Capel Viana Airlines con destino ${F.B.city}. ${inAir ? 'Nos quedan' : 'Tiempo de vuelo previsto:'} ${fmtDur(inAir ? rem0 : F.T - 660)}. Llegada prevista a las ${localTime(F.B, Date.now() + rem0 * 1000)}, hora local.`, `${greet()}, señoras y señores, les habla el comandante. Bienvenidos a bordo del vuelo ${flightNo()} de Capel Viana Airlines con destino ${F.B.city}. ${inAir ? 'Nos quedan unas' : 'El tiempo de vuelo previsto es de'} ${durSay(inAir ? rem0 : F.T - 660)}, y llegaremos hacia las ${localTime(F.B, Date.now() + rem0 * 1000)}, hora local. Siéntense, relájense, y disfruten del vuelo.`); }
 }
 $('board').onclick = () => startFlight(false); $('inair').onclick = () => startFlight(true);
 function openPlan() { if (game) endGame(); hideAll(); const l = store.get('last', { o: 'MAD', d: 'JFK' }); if (!sel.o) { setO(A_(l.o)); setD(A_(l.d)); } planSummary(); show('plan'); }
@@ -945,6 +1115,7 @@ function frame(now) {
   if (F) { compute(); updateGame(dt); updateScene(dt * (clock.mult > 1 && L.src !== 'gps' ? Math.min(clock.mult, 20) : 1)); hudT -= dt; if (hudT <= 0 && !$('hud').classList.contains('hide')) { hudT = 0.25; hud(); } }
   const isG = camMode === 'globe' && F; if (isG) updateGlobeCam(dt); else updateCamera(dt); if (hiQ) { rPass.scene = isG ? gScene : scene; rPass.camera = isG ? gCam : cam; bloom.strength = isG ? .3 : .38; composer.render(dt); } else renderer.render(isG ? gScene : scene, isG ? gCam : cam); if (photoReq) takePhoto();
 }
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.hostname)) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 async function init() {
   try { const r = await fetch('./world.json'); const raw = await r.json(); WORLD = raw.map(c => { let b = [180, 90, -180, -90]; c.p.forEach(p => { const rg = p[0]; for (let i = 0; i < rg.length; i += 2) { b[0] = Math.min(b[0], rg[i]); b[2] = Math.max(b[2], rg[i]); b[1] = Math.min(b[1], rg[i + 1]); b[3] = Math.max(b[3], rg[i + 1]); } }); return { n: c.n, p: c.p, b }; }); } catch { WORLD = []; }
   try { const ld = async u => createImageBitmap(await (await fetch(u)).blob()); [EARTH, NIGHT] = await Promise.all([ld('./earth.jpg'), ld('./night.jpg')]); { const [nc2, nx2] = cvs(2048, 1024); nx2.drawImage(NIGHT, 0, 0, 2048, 1024); nightTex.image = nc2; nightTex.needsUpdate = true; } terCenter = null; } catch (e) { console.warn('earth', e); }

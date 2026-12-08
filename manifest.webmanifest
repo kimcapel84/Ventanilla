@@ -1,0 +1,16 @@
+{
+  "name": "Ventanilla · Capel Viana Airlines",
+  "short_name": "Ventanilla",
+  "description": "Tu compañero de vuelo: velocidad por GPS, avión 3D, ruta, guía y juegos a bordo.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#071226",
+  "theme_color": "#071226",
+  "lang": "es",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
