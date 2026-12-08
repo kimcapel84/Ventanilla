@@ -202,6 +202,21 @@ body.gaming #capt{top:calc(150px + var(--st))}
 .gi em{font-style:normal;font-size:13px;color:#7fe8ff;align-self:start}.gi p{grid-column:1/-1;margin:4px 0 0;font-size:13px;line-height:1.4;color:#cfd8ea}
 .gi.past{opacity:.5}.gi.past em{color:var(--dim)}
 @media (orientation:landscape) and (max-height:520px){#capt{top:calc(60px + var(--st))}#lcl{bottom:auto;top:calc(130px + var(--st))}#rhb{top:calc(60px + var(--st))}}
+
+#lgh{position:absolute;inset:0;pointer-events:none}
+#lgh .lgc{position:absolute;left:50%;top:calc(66px + var(--st));transform:translateX(-50%);display:flex;gap:18px;padding:8px 16px}
+#lgh .lgc span{display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.8px}#lgh .lgc b{font:600 22px 'Barlow Semi Condensed',Barlow,sans-serif;color:#fff}#lgh .lgc i{font-style:normal}
+#lgh .lgc div.hot b{color:#ff6a55}
+.lggs{position:absolute;right:12px;top:42%;width:20px;height:110px;margin-top:-55px;border-radius:10px}.lggs i{position:absolute;left:3px;right:3px;top:50%;height:2px;background:#ffffff80}
+.lggs em,.lgloc em{position:absolute;width:12px;height:12px;background:#ff3fd2;transform-origin:center;border-radius:2px;box-shadow:0 0 10px #ff3fd2;transition:transform .1s linear}
+.lggs em{left:4px;top:49px;rotate:45deg}
+.lgloc{position:absolute;left:50%;bottom:calc(84px + var(--sb,0px));width:132px;height:20px;margin-left:-66px;border-radius:10px}.lgloc i{position:absolute;top:3px;bottom:3px;left:50%;width:2px;background:#ffffff80}.lgloc em{top:4px;left:60px;rotate:45deg}
+#lgwarn{position:absolute;left:0;right:0;top:30%;text-align:center;font:700 26px 'Barlow Semi Condensed',sans-serif;color:#ff5a4a;text-shadow:0 2px 12px #000;opacity:0}#lgwarn.on{opacity:1;animation:blink .6s steps(2) infinite}@keyframes blink{50%{opacity:.2}}
+#lghint{position:absolute;left:50%;bottom:calc(120px + var(--sb,0px));transform:translateX(-50%);padding:8px 14px;font-size:13px;white-space:nowrap;opacity:0;transition:opacity .6s}#lghint.on{opacity:1}
+.lvls{display:grid;gap:8px;margin:12px 0}.lvl{display:grid;grid-template-columns:1fr auto;text-align:left;gap:2px 10px;padding:12px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#fff;font:inherit;cursor:pointer}
+.lvl b{font:600 17px 'Barlow Semi Condensed',sans-serif}.lvl span{grid-column:1;font-size:12.5px;color:var(--dim)}.lvl em{grid-row:1/3;grid-column:2;align-self:center;font-style:normal;color:#ffc94a;font-size:18px;letter-spacing:2px}.lvl.lock{opacity:.5;cursor:default}
+p.stars{font-size:38px;color:#ffc94a;letter-spacing:6px;margin:4px 0}p.stars i{font-style:normal;color:#ffffff40}
+.stats div span+b+span{margin-top:2px}
 </style>
 </head>
 <body>
@@ -218,9 +233,12 @@ body.gaming #capt{top:calc(150px + var(--st))}
  <div id="phase" class="glass"><span class="dot"></span><span id="phaset">En puerta</span></div>
  <div id="toast" class="glass"></div>
  <div id="capt" class="glass" role="status" aria-live="polite"><svg class="ci-capt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11c0-3 4-5 9-5s9 2 9 5"/><path d="M3 11h18l-2 3H5z"/><path d="M12 6v-2"/><circle cx="12" cy="9" r="1.2"/></svg><svg class="ci-guide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg><div><span class="cg"></span><b class="ct"></b><p class="cx"></p></div></div>
- <div id="lcl" class="glass">Cámara de aterrizaje · toca una cámara para salir</div>
+ <div id="lcl" class="glass">Cámara de cine · toca una cámara para salir</div>
  <button id="rhb" class="btn glass hide">Volver a mi vuelo</button>
- <div id="gamehud" class="hide"><div class="sc num"><b id="gs">0</b><span id="gm">×1</span></div><div class="lv"><span id="gl2">♥♥♥</span><span id="gp"></span></div><div id="bossbar" class="hide"><span>Nave nodriza</span><div><i id="bossf"></i></div></div></div>
+ <div id="lgh" class="hide"><div class="lgc glass"><div><span>Altura</span><b class="num"><i id="lga">300</i> m</b></div><div><span>Vertical</span><b class="num"><i id="lgv">-3,7</i> m/s</b></div><div><span>Pista</span><b class="num" id="lgd">5,6 km</b></div></div>
+ <div class="lggs glass" aria-hidden="true"><i></i><em id="lggs"></em></div><div class="lgloc glass" aria-hidden="true"><i></i><em id="lgloc"></em></div>
+ <div id="lgwarn"></div><div id="lghint" class="glass">Arrastra arriba o abajo para el morro · a los lados para alinearte</div></div>
+<div id="gamehud" class="hide"><div class="sc num"><b id="gs">0</b><span id="gm">×1</span></div><div class="lv"><span id="gl2">♥♥♥</span><span id="gp"></span></div><div id="bossbar" class="hide"><span>Nave nodriza</span><div><i id="bossf"></i></div></div></div>
  <div id="banner"></div><div id="pops"></div><div id="polaroid"></div>
  <nav id="rail" class="glass" aria-label="Cámaras">
   <button data-cam="chase" aria-label="Vista de persecución" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2 7 7 3-7 1-2 7-2-7-7-1 7-3z"/></svg></button>
@@ -286,7 +304,7 @@ body.gaming #capt{top:calc(150px + var(--st))}
  <button class="tog" id="tsnd" role="switch" aria-checked="true"><span>Sonido<br><i>Motores, viento, avisos y aplausos</i></span><span class="sw"></span></button>
  <button class="tog" id="tmus" role="switch" aria-checked="true"><span>Música<br><i>Tranquila en cabina, con ritmo en los juegos</i></span><span class="sw"></span></button>
  <button class="tog" id="tvoz" role="switch" aria-checked="true"><span>Voz del comandante<br><i>Lee en voz alta los avisos y la guía de ruta</i></span><span class="sw"></span></button>
- <button class="tog" id="tlcam" role="switch" aria-checked="true"><span>Cámara de cine al aterrizar<br><i>Cambia sola de cámara en la aproximación</i></span><span class="sw"></span></button>
+ <button class="tog" id="tlcam" role="switch" aria-checked="true"><span>Cámara de cine al despegar y aterrizar<br><i>Cambia sola de cámara en la pista</i></span><span class="sw"></span></button>
  <h3>Extras</h3>
  <div class="go" style="margin-top:6px"><button class="btn" id="guideB">Guía de ruta</button><button class="btn" id="rehB">Ensayar aterrizaje</button></div>
  <p class="note" id="gpsnote">El GPS funciona en modo avión: no necesita datos. Acerca el móvil a la ventanilla para coger mejor señal.</p>
@@ -299,6 +317,7 @@ body.gaming #capt{top:calc(150px + var(--st))}
  <p>Para que el vuelo se pase volando.</p>
  <div class="games">
   <button class="game wide" id="g1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2l2.6 6.3 6.8.5-5.2 4.4 1.6 6.6L12 16.3 6.2 19.8l1.6-6.6L2.6 8.8l6.8-.5z"/></svg><b>Aventura en el cielo</b><span>Arrastra para pilotar y toca dos veces para hacer un tonel. Encadena estrellas, coge turbos y potenciadores, sobrevive a pájaros, rayos y platillos, y derriba la nave nodriza.</span><span id="best1" class="num"></span></button>
+  <button class="game wide" id="g5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20"/><path d="M4 15l6-1.5L15 6l2 .5-2.5 6.5 5-1.3c1-.3 1.8.2 2 1-.1.8-.7 1.3-1.6 1.5L5 17.5z"/></svg><b>Aterriza tú</b><span>Coge los mandos en la aproximación final y posa el avión en la pista. Calma, viento cruzado, noche y tormenta: ¿consigues las tres estrellas?</span><span id="best6" class="num"></span></button>
   <button class="game" id="g4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0"/><path d="M7 12c1-3 4-5 8-4 2 .5 3 2 3 3l2-2-1 4c-3 1-7 1-12-1"/></svg><b>Safari marino</b><span>Vuela rozando el mar y fotografía ballenas, delfines y barcos.</span><span id="best4" class="num"></span></button>
   <button class="game" id="g2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/><path d="M9 4v14M15 6v14"/></svg><b>¿Qué país es?</b><span>Adivina el país por su silueta. 10 preguntas.</span><span id="best2" class="num"></span></button>
  </div>
