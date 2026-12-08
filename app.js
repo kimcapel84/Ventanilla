@@ -735,11 +735,13 @@ const L = { t: 0, s: 0, v: 0, h: 0, lat: 0, lon: 0, hdg: 0, seg: 'gate', phase: 
 let units = store.get('units', 'kmh');
 const UN = { kmh: [3.6, 'km/h'], kt: [1.94384, 'nudos'], mph: [2.23694, 'mph'], ms: [1, 'm/s'] };
 let lastPhase = null, lastCountry = undefined, lastSync = 0, countryT = 0, groundAlt = null;
+let forceSim = store.get('forceSim', 0) > Date.now() - 6 * 3600e3;
 function compute() {
   const t = simNow(); let st = stateAt(t);
   L.t = t; L.seg = st.seg; L.vs = st.vs;
   let s = st.s, v = st.v, h = st.h, lat, lon, hdg, src = 'sim';
-  if (gpsLive()) {
+  if (forceSim && gpsLive() && (gps.speed || 0) > 60) { forceSim = false; store.set('forceSim', 0); }
+  if (gpsLive() && !forceSim) {
     src = 'gps'; const fx = gps.fix; lat = fx.lat; lon = fx.lon; v = Math.max(0, gps.speed || 0); s = alongTrack(lat, lon);
     if (fx.alt != null) { if (v < 25) groundAlt = groundAlt == null ? fx.alt : Math.min(groundAlt, fx.alt); h = Math.max(0, fx.alt - (groundAlt ?? 0) * (s < F.D / 2 ? 1 : 0)); } else h = v > 60 ? stateAt(tForS(s)).h : 0;
     hdg = fx.hdg != null && !isNaN(fx.hdg) && v > 3 ? fx.hdg : null;
@@ -917,7 +919,7 @@ function hud() {
   if (L.h > 1000 && L.country !== lastCountry && L.phase !== 'gate') { if (lastCountry !== undefined && L.country) toast(`Sobrevolando ${esName(L.country)}`); lastCountry = L.country; } else if (L.h <= 1000) lastCountry = L.country;
   const acts = L.phase === 'taxi' || L.phase === 'gate' ? 'to' : L.phase === 'arrived' ? 'sum' : '';
   if (acts !== lastActs) { lastActs = acts; $('acts').innerHTML = acts === 'to' ? '<button class="btn pri" id="aTO">Despegamos ya</button>' : acts === 'sum' ? '<button class="btn pri" id="aSum">Resumen del vuelo</button><button class="btn" id="aNew">Nuevo vuelo</button>' : '';
-    $('aTO') && ($('aTO').onclick = () => { setSim(F.segs[1].t0); toast('¡Allá vamos! Mira cómo sube la velocidad.'); });
+    $('aTO') && ($('aTO').onclick = () => { forceSim = true; store.set('forceSim', Date.now()); lastSync = Date.now(); setSim(F.segs[1].t0); toast('¡Allá vamos! Mira cómo sube la velocidad.'); });
     $('aSum') && ($('aSum').onclick = summary); $('aNew') && ($('aNew').onclick = openPlan); }
 }
 $('unit').onclick = () => { const k = Object.keys(UN); units = k[(k.indexOf(units) + 1) % k.length]; store.set('units', units); syncSeg(); hud(); };
