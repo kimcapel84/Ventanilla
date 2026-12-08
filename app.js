@@ -5,6 +5,7 @@ import { UnrealBloomPass } from './jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './jsm/postprocessing/OutputPass.js';
 import { AIRPORTS, ES, QUIZ } from './data.js';
 import { GUIDE, tzOf } from './guide.js';
+import { createFight, drawHero, LOOKS } from './fight.js';
 {
 const $ = id => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI, RE = 6371; // km
@@ -768,7 +769,7 @@ let seaK = 0, flown = 0, strobeT = 0, game = null, prevHdg = null, bank = 0, env
 const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
 let visAlt = 0;
 function updateScene(dt) {
-  const v = L.v, hReal = L.h, tgtAlt = game ? (game.mode === 'safari' ? 95 : game.mode === 'land' ? game.h : 420) : hReal; const dA = tgtAlt - visAlt; visAlt += clamp(dA, -Math.max(1500, Math.abs(dA) * 1.2) * dt, Math.max(1500, Math.abs(dA) * 1.2) * dt); if (!game && Math.abs(dA) < 2) visAlt = hReal;
+  const v = L.v, hReal = L.h, tgtAlt = game ? (game.mode === 'safari' ? 95 : game.mode === 'land' ? game.h : game.mode === 'fight' ? 2500 : 420) : hReal; const dA = tgtAlt - visAlt; visAlt += clamp(dA, -Math.max(1500, Math.abs(dA) * 1.2) * dt, Math.max(1500, Math.abs(dA) * 1.2) * dt); if (!game && Math.abs(dA) < 2) visAlt = hReal;
   if (game?.mode === 'land' && game.t > 1.2) visAlt = game.h;
   const h = visAlt; const ds = (game ? (game.mode === 'land' ? game.v : Math.min(v, 110)) : v) * dt; flown += ds;
   // sky colours
@@ -846,11 +847,13 @@ const pmrem = new THREE.PMREMGenerator(renderer); const envScene = new THREE.Sce
 let envRT = null; function refreshEnv() { const rt = pmrem.fromScene(envScene, 0.02, 0.1, 1000); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; scene.environmentIntensity = 0.55; }
 
 function updateCamera(dt) {
+  plane.visible = game?.mode !== 'fight';
   const k = 1 - Math.exp(-dt * 3);
   let target = new THREE.Vector3(), look = new THREE.Vector3(), fov = 50;
   const pp = plane.position;
   const lc = landCam();
   if (lc) { target.copy(lc.t); look.copy(lc.l); fov = lc.f; if (lc.snap) { camPos.copy(target); camLook.copy(look); cam.fov = fov; cam.updateProjectionMatrix(); } }
+  else if (game?.mode === 'fight') { target.set(-10, 6, 0); look.set(200, 75, 0); fov = 56; }
   else if (camMode === 'chase' && game?.mode === 'land') { const ks = cam.aspect < 0.8 ? 1.25 : 1; target.set(-50 * ks, 9.5 * ks, game.z * .85); look.set(110, -7, game.z * .4); fov = 52; }
   else if (camMode === 'chase' && game) { const ks = cam.aspect < 0.8 ? 1.3 : 1; target.set(-46 * ks, 15 * ks + pp.y * .8, pp.z * .8); look.set(140, pp.y * .5 + (game.mode === 'safari' ? -38 : 4), pp.z * .6); fov = 58 + (game.boost > 0 ? 14 : 0); }
   else if (camMode === 'chase') { const ks = cam.aspect < 0.8 ? 1.5 : 1; target.set(-44 * ks, 10 * ks, 0).add(new THREE.Vector3(0, pp.y * .7, pp.z * .7)); look.set(0, 2, 0).add(pp); fov = 50 + (L.phase === 'roll' ? 12 * clamp(L.v / 80, 0, 1) : 0); }
@@ -989,8 +992,8 @@ function openPlan() { if (game) endGame(); hideAll(); const l = store.get('last'
 
 /* ---------- games ---------- */
 const best = { adv: store.get('best5', 0), quiz: store.get('best2', 0), safari: store.get('best4', 0) };
-$('gameB').onclick = () => { $('best1').textContent = best.adv ? `Récord: ${fmtN(best.adv)}` : ''; $('best2').textContent = best.quiz ? `Récord: ${best.quiz}/10` : ''; const n = store.get('polaroids', []).length; $('best4').textContent = (best.safari ? `Récord: ${fmtN(best.safari)}` : '') + (n ? ` · ${n} fotos en el álbum` : ''); $('albumB').classList.toggle('hide', !n); const ls = store.get('landStars', [0, 0, 0, 0]), tot = ls.reduce((a, b) => a + b, 0); $('best6').textContent = tot ? `${'★'.repeat(tot)}${'☆'.repeat(12 - tot)}` : '4 niveles'; show('games'); };
-$('g5').onclick = () => landLevels();
+$('gameB').onclick = () => { $('best1').textContent = best.adv ? `Récord: ${fmtN(best.adv)}` : ''; $('best2').textContent = best.quiz ? `Récord: ${best.quiz}/10` : ''; const n = store.get('polaroids', []).length; $('best4').textContent = (best.safari ? `Récord: ${fmtN(best.safari)}` : '') + (n ? ` · ${n} fotos en el álbum` : ''); $('albumB').classList.toggle('hide', !n); $('best7').textContent = store.get('bestFight', 0) ? `Récord: ${fmtN(store.get('bestFight', 0))}` : ''; const ls = store.get('landStars', [0, 0, 0, 0]), tot = ls.reduce((a, b) => a + b, 0); $('best6').textContent = tot ? `${'★'.repeat(tot)}${'☆'.repeat(12 - tot)}` : '4 niveles'; show('games'); };
+$('g5').onclick = () => landLevels(); $('g6').onclick = () => fightMenu();
 $('closeg').onclick = hideAll;
 const ringG = new THREE.TorusGeometry(6, 0.55, 10, 40); ringG.rotateY(Math.PI / 2);
 const ringM = new THREE.MeshBasicMaterial({ color: 0x5fe0ff }), goldM = new THREE.MeshBasicMaterial({ color: 0xffc94a });
@@ -1047,7 +1050,7 @@ function bolt(p) { const pts = []; let x = p.x, y = p.y + 40, z = p.z; for (let 
 $('g1').onclick = () => startGame('adv'); $('g4').onclick = () => startGame('safari');
 let lastTapT = 0;
 function startGame(mode = 'adv', lv = 1) {
-  hideAll(); if (game) endGame(); setCam('chase'); if (mode === 'land') return startLand(lv);
+  hideAll(); if (game) endGame(); setCam('chase'); if (mode === 'land') return startLand(lv); if (mode === 'fight') return startFight(lv);
   game = { mode, score: 0, lives: 3, z: 0, y: 0, tz: 0, ty: 0, vz: 0, items: [], shots: [], orbs: [], t: 0, phase: -1, phaseT: 0, level: 1, combo: 0, maxCombo: 0, mult: 1, stars: 0, kills: 0, shield: 0, magnet: 0, cannon: 0, boost: 0, roll: 0, inv: 0, speed: 150, sp: { star: 0, haz: 1, pow: 6, ring: 4 }, fire: 0, shake: 0, left: 90, boss: null, photos: 0 };
   $('gamehud').classList.remove('hide'); document.body.classList.add('gaming'); $('panel').classList.add('hide'); $('rail').classList.add('hide'); $('gx')?.remove();
   const x = document.createElement('button'); x.className = 'btn glass'; x.id = 'gx'; x.textContent = 'Salir'; x.onclick = () => endGame(); $('hud').append(x);
@@ -1064,7 +1067,7 @@ function hudGame() {
 }
 function endGame(over) {
   if (!game) return; const g = game; g.items.forEach(i => scene.remove(i.m)); g.shots.forEach(s => scene.remove(s)); g.orbs.forEach(s => scene.remove(s)); game = null;
-  $('gamehud').classList.add('hide'); $('lgh').classList.add('hide'); stopRain(); if (g.mode === 'land') { timeShift = g.ts0; if (hasTTS) speechSynthesis.cancel(); } document.body.classList.remove('gaming'); $('bossbar').classList.add('hide'); $('panel').classList.remove('hide'); $('rail').classList.remove('hide'); $('gx')?.remove(); $('speed').classList.remove('on');
+  $('gamehud').classList.add('hide'); $('lgh').classList.add('hide'); stopRain(); if (g.mode === 'fight') { FIGHT.stop(); document.body.classList.remove('fighting'); } if (g.mode === 'land') { timeShift = g.ts0; if (hasTTS) speechSynthesis.cancel(); } document.body.classList.remove('gaming'); $('bossbar').classList.add('hide'); $('panel').classList.remove('hide'); $('rail').classList.remove('hide'); $('gx')?.remove(); $('speed').classList.remove('on');
   if (!over || g.mode === 'land') return;
   const k = g.mode === 'safari' ? 'safari' : 'adv'; const rec = g.score > best[k]; if (rec) { best[k] = g.score; store.set(k === 'safari' ? 'best4' : 'best5', g.score); }
   const stats = g.mode === 'safari' ? `<div><span>Fotos</span><b>${g.photos}</b></div><div><span>Récord</span><b>${fmtN(best[k])}</b></div>` : `<div><span>Nivel</span><b>${g.level}</b></div><div><span>Combo máximo</span><b>${g.maxCombo}</b></div><div><span>Estrellas</span><b>${g.stars}</b></div><div><span>Platillos</span><b>${g.kills}</b></div>`;
@@ -1080,6 +1083,32 @@ function gainStar(it) { game.combo++; game.stars++; game.maxCombo = Math.max(gam
 // double tap = barrel roll
 canvas.addEventListener('pointerdown', () => { if (!game || game.mode !== 'adv') return; const n = performance.now(); if (n - lastTapT < 300 && game.roll <= 0) { game.roll = 0.7; blip(600); } lastTapT = n; });
 
+
+/* ---------- game: Batalla épica ---------- */
+const heroNames = () => { const n = store.get('heroNames2', null); return Array.isArray(n) && n.length === 2 ? n.map((x, i) => (x || '').trim() || ['Jan', 'Xavi'][i]) : ['Jan', 'Xavi']; };
+function fsfx(n) { if (!sound || !AC) return; const t = AC.currentTime; const tn = (f1, f2, d, v, type = 'square') => { const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(sfxBus); o.start(t); o.stop(t + d + .02); };
+  ({ whoosh: () => noiseHit(t, .12, .08, 'bandpass', 2400, 1.5), punch: () => { noiseHit(t, .07, .35, 'bandpass', 1500, 1.2); thump(.3); }, kick: () => { noiseHit(t, .1, .4, 'bandpass', 800, 1); thump(.45); }, hurt: () => tn(420, 180, .18, .08, 'sawtooth'), ko: () => tn(600, 80, .7, .12, 'sawtooth'), jump: () => tn(300, 700, .15, .05),
+    pop: () => { tn(900, 1500, .1, .07); noiseHit(t, .15, .2, 'lowpass', 900); }, boom: () => { thump(.9); noiseHit(t, .6, .5, 'lowpass', 500); }, special: () => { tn(200, 1600, .5, .1, 'sawtooth'); noiseHit(t, .5, .15, 'bandpass', 3000, .7); }, zap: () => tn(1800, 300, .12, .05), fire: () => tn(150, 900, .3, .12, 'sawtooth'),
+    laser: () => tn(900, 200, .45, .12, 'sawtooth'), charge: () => tn(200, 1200, .8, .05, 'sine'), screech: () => tn(2200, 1400, .35, .05, 'sawtooth') })[n]?.(); }
+const FIGHT = createFight({ names: heroNames, sfx: fsfx, say: t => sayNow(t, 1.05), banner, confetti, buzz, toast, unlock: () => { if (sound) audioOn(); },
+  onEnd: r => { const opts = game?.fopts; endGame(); if (r.mode === 'coop') { const rec = r.score > store.get('bestFight', 0); if (rec) store.set('bestFight', r.score);
+      dialog(`<h2>${rec ? '¡Nuevo récord!' : '¡Buena batalla!'}</h2><p>${heroNames().join(' y ')} han llegado a la oleada ${r.wave}.</p><div class="stats"><div><span>Puntos</span><b>${fmtN(r.score)}</b></div><div><span>Récord</span><b>${fmtN(store.get('bestFight', 0))}</b></div></div>`, [['Volver al vuelo', ''], ['Otra vez', 'pri', () => startGame('fight', opts)]]); }
+    else dialog(`<h2>¡${r.winner} gana el duelo!</h2><p class="stars" style="font-size:30px">${r.wins[0]} – ${r.wins[1]}</p><p>${r.names[0]} contra ${r.names[1]}</p>`, [['Volver al vuelo', ''], ['Revancha', 'pri', () => startGame('fight', opts)]]); } });
+function startFight(opts) {
+  game = { mode: 'fight', fopts: opts, score: 0, lives: 1, items: [], shots: [], orbs: [], t: 0, shake: 0, roll: 0, inv: 0, z: 0, y: 0, tz: 0, ty: 0 };
+  $('gamehud').classList.add('hide'); document.body.classList.add('gaming', 'fighting'); $('panel').classList.add('hide'); $('rail').classList.add('hide'); $('gx')?.remove();
+  const x = document.createElement('button'); x.className = 'btn glass'; x.id = 'gx'; x.textContent = 'Salir'; x.onclick = () => endGame(); $('hud').append(x);
+  if (sound) audioOn(); FIGHT.start(opts);
+}
+function fightMenu() { const N = heroNames();
+  const card = i => `<div class="hcard"><canvas id="hp${i}" width="150" height="170"></canvas><input id="hn${i}" maxlength="14" value="${N[i].replace(/"/g, '')}" aria-label="Nombre del personaje ${i + 1}"><span>Truco: ${LOOKS[i].spec}</span></div>`;
+  dialog(`<h2>Batalla épica</h2><p>Puñetazos, patadas, saltos y un truco épico para cada uno. Toca un nombre para cambiarlo.</p><div class="hcards">${card(0)}${card(1)}</div>
+  <h3>Hermanos contra invasores</h3><p class="note">Lucháis juntos contra marcianos, pájaros, águilas y un robot gigante. Tú llevas a uno y el otro te ayuda.</p><div class="go"><button class="btn pri" data-f="coop" data-k="0">Jugar con ${N[0]}</button><button class="btn pri" data-f="coop" data-k="1">Jugar con ${N[1]}</button></div>
+  <h3>Duelo entre hermanos</h3><p class="note">Al mejor de tres rondas.</p><div class="go"><button class="btn" data-f="cpu" data-k="0">${N[0]} vs máquina</button><button class="btn" data-f="cpu" data-k="1">${N[1]} vs máquina</button></div><div class="go"><button class="btn" data-f="pvp" data-k="0">Dos jugadores en este móvil</button></div>`, [['Cerrar', '']]);
+  for (const i of [0, 1]) { const cv = $('hp' + i), c = cv.getContext('2d'); let T = 0; const h = { look: i, id: i, face: i ? -1 : 1, st: 'idle', stT: 0, y: 0, inv: 0 }; const anim = () => { if (!document.body.contains(cv)) return; T += 1 / 60; c.clearRect(0, 0, 150, 170); const g = c.createRadialGradient(75, 120, 10, 75, 110, 90); g.addColorStop(0, LOOKS[i].aura + '55'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 150, 170); drawHero(c, h, 75, 160, 1.12, T); requestAnimationFrame(anim); }; anim();
+    $('hn' + i).onchange = () => { const n = heroNames(); n[i] = $('hn' + i).value.trim() || ['Jan', 'Xavi'][i]; store.set('heroNames2', n); }; }
+  document.querySelectorAll('#msgc [data-f]').forEach(b => b.onclick = () => { const n = heroNames(); for (const i of [0, 1]) n[i] = $('hn' + i).value.trim() || n[i]; store.set('heroNames2', n); hideAll(); startGame('fight', { mode: b.dataset.f, pick: +b.dataset.k }); });
+}
 /* ---------- game: Aterriza tú ---------- */
 const LLV = [{ n: 'Calma de día', sub: 'Mantén dos luces blancas y dos rojas a la izquierda de la pista', wind: 0, gust: .6, night: false, rain: false },
   { n: 'Viento cruzado', sub: 'El viento te empuja de lado: corrige hacia el centro', wind: 5, gust: 3, night: false, rain: false },
@@ -1154,6 +1183,7 @@ function updateGame(dt) {
   updateFx(dt);
   if (!game) return; game.t += dt;
   if (game.mode === 'land') { updateLandGame(dt); return; }
+  if (game.mode === 'fight') { FIGHT.update(dt); return; }
   if (game.mode === 'safari') { const pl = Math.ceil(game.left); game.left -= dt; if (Math.ceil(game.left) !== pl) hudGame(); if (game.left <= 0) endGame(true); return; }
   const g = game; ['shield', 'magnet', 'cannon', 'boost', 'roll', 'inv'].forEach(k => { const was = g[k] > 0; g[k] = Math.max(0, g[k] - dt); if (was && g[k] === 0 && k !== 'roll' && k !== 'inv') hudGame(); });
   if (g.shield > 0) g.shield += dt; // shield lasts until hit

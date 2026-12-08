@@ -1,6 +1,6 @@
 // Guarda la app entera en el móvil para que funcione en modo avión.
-const CACHE = 'ventanilla-v5';
-const FILES = ['./', './index.html', './app.js', './data.js', './guide.js', './three.module.min.js', './world.json', './earth.jpg', './night.jpg',
+const CACHE = 'ventanilla-v7';
+const FILES = ['./', './index.html', './app.js', './data.js', './guide.js', './fight.js', './three.module.min.js', './world.json', './earth.jpg', './night.jpg',
   './jsm/postprocessing/EffectComposer.js', './jsm/postprocessing/MaskPass.js', './jsm/postprocessing/OutputPass.js', './jsm/postprocessing/Pass.js',
   './jsm/postprocessing/RenderPass.js', './jsm/postprocessing/ShaderPass.js', './jsm/postprocessing/UnrealBloomPass.js',
   './jsm/shaders/CopyShader.js', './jsm/shaders/LuminosityHighPassShader.js', './jsm/shaders/OutputShader.js',
